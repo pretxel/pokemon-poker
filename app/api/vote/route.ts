@@ -1,19 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import pusher from '@/lib/pusher';
+import { authorizePlayer, readBody } from '@/lib/authorize-player';
 import { getRoomState } from '@/lib/room-helpers';
 
 export async function POST(req: NextRequest) {
-  const { roomCode, playerId, value } = await req.json();
-
-  const player = await prisma.player.findUnique({
-    where: { id: playerId },
-    include: { room: true },
-  });
-
-  if (!player || player.room.code !== roomCode) {
-    return NextResponse.json({ error: 'Player not found in room.' }, { status: 403 });
-  }
+  const body = await readBody(req);
+  const auth = await authorizePlayer(req, body);
+  if (!auth.ok) return auth.response;
+  const { player, roomCode } = auth;
 
   const currentStory = await prisma.story.findFirst({
     where: { roomId: player.roomId, isCurrent: true },
@@ -24,15 +19,16 @@ export async function POST(req: NextRequest) {
   }
 
   const ALLOWED_VALUES = ['0', '1', '2', '3', '5', '8', '13', '21', '34', '?', '∞'];
-  if (!ALLOWED_VALUES.includes(value)) {
+  const { value } = body;
+  if (typeof value !== 'string' || !ALLOWED_VALUES.includes(value)) {
     return NextResponse.json({ error: 'Invalid vote value.' }, { status: 400 });
   }
 
   await prisma.$transaction([
-    prisma.player.update({ where: { id: playerId }, data: { vote: value } }),
+    prisma.player.update({ where: { id: player.id }, data: { vote: value } }),
     prisma.vote.upsert({
-      where: { playerId_storyId: { playerId, storyId: currentStory.id } },
-      create: { value, playerId, storyId: currentStory.id },
+      where: { playerId_storyId: { playerId: player.id, storyId: currentStory.id } },
+      create: { value, playerId: player.id, storyId: currentStory.id },
       update: { value },
     }),
   ]);

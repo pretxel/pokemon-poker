@@ -1,3 +1,4 @@
+import { randomInt } from 'crypto';
 import { prisma } from './prisma';
 import type { RoomState, Player, CurrentStory, SavedStory } from '@/types';
 import { redactRoomState } from './redact-room';
@@ -7,7 +8,7 @@ export async function generateCode(): Promise<string> {
   while (true) {
     let code = '';
     for (let i = 0; i < 6; i++) {
-      code += chars.charAt(Math.floor(Math.random() * chars.length));
+      code += chars.charAt(randomInt(chars.length));
     }
     const existing = await prisma.room.findUnique({ where: { code } });
     if (!existing) return code;

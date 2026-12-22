@@ -1,21 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import pusher from '@/lib/pusher';
+import { authorizePlayer, readBody } from '@/lib/authorize-player';
 import { getRoomState } from '@/lib/room-helpers';
 
 export async function POST(req: NextRequest) {
-  const { roomCode, playerId, storyName } = await req.json();
+  const body = await readBody(req);
+  const auth = await authorizePlayer(req, body, { adminError: 'Only admins can set the story.' });
+  if (!auth.ok) return auth.response;
+  const { player, roomCode } = auth;
 
-  const player = await prisma.player.findUnique({
-    where: { id: playerId },
-    include: { room: true },
-  });
-
-  if (!player || player.room.code !== roomCode) {
-    return NextResponse.json({ error: 'Player not found in room.' }, { status: 403 });
-  }
-  if (!player.isAdmin) {
-    return NextResponse.json({ error: 'Only admins can set the story.' }, { status: 403 });
+  const { storyName } = body;
+  if (typeof storyName !== 'string') {
+    return NextResponse.json({ error: 'Story name is required.' }, { status: 400 });
   }
 
   const currentStory = await prisma.story.findFirst({
