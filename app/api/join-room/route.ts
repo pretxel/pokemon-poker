@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import pusher from '@/lib/pusher';
+import { readBody } from '@/lib/authorize-player';
+import { assertPlayerSessionsConfigured, setPlayerCookie } from '@/lib/player-session';
 import { getRoomState } from '@/lib/room-helpers';
 
 export async function POST(req: NextRequest) {
-  const { roomId, playerName } = await req.json();
+  const { roomId, playerName } = await readBody(req);
 
-  if (!roomId?.trim() || !playerName?.trim()) {
+  if (typeof roomId !== 'string' || typeof playerName !== 'string' || !roomId.trim() || !playerName.trim()) {
     return NextResponse.json({ error: 'Room code and player name are required.' }, { status: 400 });
   }
 
+  assertPlayerSessionsConfigured();
   const code = roomId.trim().toUpperCase();
   const room = await prisma.room.findUnique({ where: { code } });
 
@@ -25,5 +28,7 @@ export async function POST(req: NextRequest) {
 
   await pusher.trigger(`room-${code}`, 'room-updated', roomState);
 
-  return NextResponse.json({ roomId: code, playerId: player.id, room: roomState });
+  const res = NextResponse.json({ roomId: code, playerId: player.id, room: roomState });
+  setPlayerCookie(res, player.id);
+  return res;
 }
